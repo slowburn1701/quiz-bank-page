@@ -304,8 +304,17 @@
   var S=load();
   var drillHist=[], drillIdx=-1, currentDrill=null, drillAnswered=false;
 
+  function validPaper(p){
+    if(!p||typeof p.no!=="number"||!Array.isArray(p.ids)||!p.ids.length) return false;
+    if(!p.orders||!p.answers||!p.results||p.submitted==null) return false;
+    for(var i=0;i<p.ids.length;i++){
+      var id=p.ids[i];
+      if(!byId(id)||!p.orders[id]||!p.answers[id]) return false;
+    }
+    return true;
+  }
   function defaultState(){
-    return {v:1,view:"paper",rec:{},paperNo:0,paper:null,onlyWrong:false,
+    return {v:2,view:"paper",rec:{},paperNo:0,paper:null,onlyWrong:false,
       favorites:{},notes:{},topicFilter:"",
       prefs:{expanded:false,font:"m",timer:true},
       lastAnswers:{},stats:{answered:0,scoreSum:0,timeMs:0,timed:0}};
@@ -313,12 +322,12 @@
   function load(){
     try{
       var raw=localStorage.getItem(KEY); if(!raw) return defaultState();
-      var d=JSON.parse(raw); if(!d||d.v!==1) return defaultState();
+      var d=JSON.parse(raw); if(!d||(d.v!==1&&d.v!==2)) return defaultState();
       var s=defaultState();
       s.view=d.view==="drill"?"drill":"paper";
       s.rec=d.rec||{};
       s.paperNo=d.paperNo||0;
-      s.paper=d.paper||null;
+      s.paper=(d.v===2&&validPaper(d.paper))?d.paper:null;
       s.onlyWrong=!!d.onlyWrong;
       s.favorites=d.favorites||{};
       s.notes=d.notes||{};
@@ -467,7 +476,7 @@
   }
 
   function ensurePaper(){
-    if(!S.paper || !S.paper.ids || !S.paper.ids.length) newPaper();
+    if(!validPaper(S.paper)){ S.paper=null; newPaper(); }
   }
 
   function paperDone(){var p=S.paper,c=0;p.ids.forEach(function(id){if(isAnswered(byId(id),p.answers[id]))c++;});return c;}
