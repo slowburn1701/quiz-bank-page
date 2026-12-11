@@ -7,18 +7,20 @@
 
 questions.json 结构:
 {
-  "meta": {
-    "title": "课程名",              # 必填，页面标题与卷头
-    "key": "gongye-shejishi",      # 可选，localStorage 键后缀；不同课程务必不同
-    "source": "你的 docx 题库",     # 可选，说明面板里的来源描述
-    "fileBase": "工业设计史",       # 可选，导出 txt 的文件名前缀
-    "ocrNote": true                # 可选，false 时隐藏“已修正 OCR 错字”说明
-  },
+  "meta": {"title": "课程名", "key": "course-key", "fileBase": "课程名", "source": "题库来源"},
   "questions": [
-    {"id": 1, "q": "题干", "opts": ["选项A", "选项B", "选项C", "选项D"], "ans": 2}
+    {"id": 1, "type": "single", "q": "题干", "opts": ["A", "B", "C", "D"], "ans": 0, "exp": "解析", "topic": "章节"},
+    {"id": 2, "type": "multi", "q": "题干", "opts": ["A", "B", "C"], "ans": [0, 2]},
+    {"id": 3, "type": "blank", "q": "… {{1}} … {{2}} …", "blanks": [{"accept": ["答案1", "别名"]}, {"accept": ["答案2"]}]},
+    {"id": 4, "type": "short", "q": "题干", "points": [{"text": "采分点", "accept": ["关键词"], "weight": 2}], "ref": "参考答案"}
   ]
 }
-ans 是正确选项在 opts 里的下标（从 0 开始）。
+
+- type 省略时按 single 处理；ans 是 0 基下标，多选是下标数组。
+- blank 的题干用 {{1}}、{{2}} 标记空位，blanks 按顺序对应。
+- short 的 points 是采分点，accept 是命中关键词，weight 是分值权重（1–3）。
+- exp（解析）与 topic（知识点）可选；没有就不显示。
+- 计算题（type=calc）已移除，不再接受。
 """
 import argparse
 import json
@@ -26,23 +28,21 @@ import os
 import re
 import sys
 
-# Windows 控制台常是 GBK，报错信息里可能有题库中的任意字符；统一按 UTF-8 输出，避免“报错时又崩一次”
+# Windows 控制台常是 GBK，报错信息里可能有题库中的任意字符；统一按 UTF-8 输出
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
 
+BAD_SEQ = ("\ufffd", "ï¿½", "â€", "Ã", "Â")
+AMBIG = ("以上都", "以下都", "全部正确", "全都对", "以上皆", "都不对")
+TYPES = ("single", "multi", "blank", "short")
+
 
 def fail(msg):
     print("ERROR: " + msg)
     sys.exit(1)
-
-
-# 常见乱码/编码错位特征：宁可拦下让用户修，也不要生成一页看不懂的题
-BAD_SEQ = ("\ufffd", "ï¿½", "â€", "Ã", "Â")
-# 含糊表述：不直接报错，但提醒改写成明确选项
-AMBIG = ("以上都", "以下都", "全部正确", "全都对", "以上皆", "都不对")
 
 
 def lint_text(text, where, warnings):
@@ -55,36 +55,30 @@ def lint_text(text, where, warnings):
             break
 
 
-def sanitize(name):
-    name = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", name).strip(" ._")
-    return name or "题库"
-
-
-def slug(name):
-    s = re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", "-", name).strip("-").lower()
-    return s or "quiz"
-
-
 def load(path):
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
     except FileNotFoundError:
-        fail("找不到 %s" % path)
+        fail("找不到题库文件：%s" % path)
     except json.JSONDecodeError as e:
-        fail("%s 不是合法 JSON：%s" % (path, e))
-    if not isinstance(data, dict):
-        fail("questions.json 顶层必须是对象 {meta, questions}")
-    return data
+        fail("questions.json 不是合法 JSON：%s（第 %d 行第 %d 列）" % (e.msg, e.lineno, e.colno))
 
 
 def validate(data):
+    if not isinstance(data, dict):
+        fail("顶层必须是对象：{meta, questions}")
     meta = data.get("meta") or {}
     if not isinstance(meta, dict):
         fail("meta 必须是对象")
-    title = str(meta.get("title") or "").strip()
-    if not title:
-        fail("meta.title 不能为空")
+    meta.setdefault("title", "刷题练习")
+    meta.setdefault("fileBase", meta["title"])
+    meta.setdefault("source", "题库文件")
+    if not meta.get("key"):
+        meta["key"] = re.sub(r"[^0-9a-zA-Z\u4e00-\u9fff]+", "-", str(meta["title"])).strip("-").lower() or "default"
+    meta["key"] = str(meta["key"])
+    for k in ("title", "fileBase", "source"):
+        meta[k] = str(meta[k]).strip() or meta["title"]
 
     qs = data.get("questions")
     if not isinstance(qs, list) or not qs:
@@ -96,9 +90,7 @@ def validate(data):
         where = "第 %d 题" % (i + 1)
         if not isinstance(q, dict):
             fail(where + " 不是对象")
-        qid = q.get("id")
-        if qid is None:
-            qid = i + 1
+        qid = q.get("id", i + 1)
         if not isinstance(qid, int) or isinstance(qid, bool) or qid < 1:
             fail(where + " 的 id 必须是正整数")
         if qid in seen_ids:
@@ -114,42 +106,97 @@ def validate(data):
             fail("题干重复：#%d 与 #%d 内容相同" % (seen_texts[norm], qid))
         seen_texts[norm] = qid
 
-        opts = q.get("opts")
-        if not isinstance(opts, list) or not (2 <= len(opts) <= 8):
-            fail(where + " opts 必须是 2–8 个选项的数组")
-        clean = []
-        for j, o in enumerate(opts):
-            o = str(o or "").strip()
-            if not o:
-                fail(where + " 第 %d 个选项为空" % (j + 1))
-            if o in clean:
-                fail(where + " 选项重复：%r" % o)
-            lint_text(o, where + " 第 %d 个选项" % (j + 1), warnings)
-            clean.append(o)
+        typ = q.get("type") or "single"
+        if typ == "calc":
+            fail(where + " 是计算题：当前版本已移除计算题，请改成简答或填空")
+        if typ not in TYPES:
+            fail(where + " 的 type 必须是 single / multi / blank / short")
 
-        ans = q.get("ans")
-        if not isinstance(ans, int) or isinstance(ans, bool) or not (0 <= ans < len(clean)):
-            fail(where + " ans 必须是 0–%d 的整数下标" % (len(clean) - 1))
-
-        exp = q.get("exp")
-        if exp is not None:
-            exp = str(exp).strip()
-            if not exp:
-                exp = None
-            else:
-                lint_text(exp, where + " 的解析", warnings)
-                if len(exp) < 8:
-                    warnings.append(where + " 的解析过短，确认是否说清了为什么")
-
-        item = {"id": qid, "q": text, "opts": clean, "ans": ans}
+        item = {"id": qid, "type": typ, "q": text}
+        exp = str(q.get("exp") or "").strip()
         if exp:
+            lint_text(exp, where + " 的解析", warnings)
             item["exp"] = exp
+        topic = str(q.get("topic") or "").strip()
+        if topic:
+            item["topic"] = topic
+
+        if typ in ("single", "multi"):
+            opts = q.get("opts")
+            if not isinstance(opts, list) or not (2 <= len(opts) <= 8):
+                fail(where + " opts 必须是 2–8 个选项的数组")
+            clean = []
+            for j, o in enumerate(opts):
+                o = str(o or "").strip()
+                if not o:
+                    fail(where + " 第 %d 个选项为空" % (j + 1))
+                if o in clean:
+                    fail(where + " 选项重复：%r" % o)
+                lint_text(o, where + " 第 %d 个选项" % (j + 1), warnings)
+                clean.append(o)
+            item["opts"] = clean
+            ans = q.get("ans")
+            if typ == "single":
+                if not isinstance(ans, int) or isinstance(ans, bool) or not (0 <= ans < len(clean)):
+                    fail(where + " ans 必须是 0–%d 的整数下标" % (len(clean) - 1))
+                item["ans"] = ans
+            else:
+                if not isinstance(ans, list) or len(ans) < 2:
+                    fail(where + " 多选 ans 必须是至少 2 个下标的数组")
+                if len(set(ans)) != len(ans):
+                    fail(where + " 多选 ans 有重复下标")
+                for a in ans:
+                    if not isinstance(a, int) or isinstance(a, bool) or not (0 <= a < len(clean)):
+                        fail(where + " 多选 ans 含非法下标 %r" % (a,))
+                if len(ans) >= len(clean):
+                    fail(where + " 多选不能把所有选项都设为正确项")
+                item["ans"] = sorted(ans)
+        elif typ == "blank":
+            blanks = q.get("blanks")
+            if not isinstance(blanks, list) or not (1 <= len(blanks) <= 6):
+                fail(where + " blanks 必须是 1–6 个空的数组")
+            marks = re.findall(r"\{\{(\d+)\}\}", text)
+            if len(marks) != len(blanks):
+                fail(where + " 题干有 %d 个 {{n}} 空位，blanks 给了 %d 个" % (len(marks), len(blanks)))
+            clean_blanks = []
+            for j, b in enumerate(blanks):
+                if not isinstance(b, dict):
+                    fail(where + " 第 %d 个空必须是对象 {accept:[...]}" % (j + 1))
+                acc = b.get("accept")
+                if not isinstance(acc, list) or not acc:
+                    fail(where + " 第 %d 个空的 accept 必须是非空数组" % (j + 1))
+                acc = [str(x).strip() for x in acc if str(x).strip()]
+                if not acc:
+                    fail(where + " 第 %d 个空没有可用答案" % (j + 1))
+                clean_blanks.append({"accept": acc})
+            item["blanks"] = clean_blanks
+        else:  # short
+            points = q.get("points")
+            if not isinstance(points, list) or not (1 <= len(points) <= 8):
+                fail(where + " points 必须是 1–8 个采分点的数组")
+            clean_points = []
+            for j, p in enumerate(points):
+                if not isinstance(p, dict):
+                    fail(where + " 第 %d 个采分点必须是对象" % (j + 1))
+                t = str(p.get("text") or "").strip()
+                if not t:
+                    fail(where + " 第 %d 个采分点 text 为空" % (j + 1))
+                acc = p.get("accept")
+                if not isinstance(acc, list) or not acc:
+                    fail(where + " 第 %d 个采分点 accept 必须是非空数组" % (j + 1))
+                acc = [str(x).strip() for x in acc if str(x).strip()]
+                w = p.get("weight", 1)
+                if not isinstance(w, int) or isinstance(w, bool) or not (1 <= w <= 3):
+                    fail(where + " 第 %d 个采分点 weight 必须是 1–3 的整数" % (j + 1))
+                clean_points.append({"text": t, "accept": acc, "weight": w})
+            item["points"] = clean_points
+            ref = str(q.get("ref") or "").strip()
+            if ref:
+                lint_text(ref, where + " 的参考答案", warnings)
+                item["ref"] = ref
+
         out.append(item)
 
-    meta["title"] = title
-    meta.setdefault("key", slug(title))
-    meta.setdefault("fileBase", sanitize(title))
-    meta.setdefault("source", "题库文件")
     return meta, out, warnings
 
 
@@ -182,15 +229,10 @@ def main():
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
 
-    lens = {}
-    spread = {0: 0, 1: 0, 2: 0, 3: 0}
+    by_type = {}
     for q in questions:
-        lens[len(q["opts"])] = lens.get(len(q["opts"]), 0) + 1
-        if q["ans"] < 4:
-            spread[q["ans"]] += 1
-    print("题目 %d 道" % len(questions))
-    print("选项数分布: " + ", ".join("%d 项 × %d" % (k, v) for k, v in sorted(lens.items())))
-    print("答案分布(仅 4 选项): A%d B%d C%d D%d" % (spread[0], spread[1], spread[2], spread[3]))
+        by_type[q["type"]] = by_type.get(q["type"], 0) + 1
+    print("题目 %d 道：%s" % (len(questions), "，".join("%s %d" % (k, v) for k, v in sorted(by_type.items()))))
     for w in warnings:
         print("WARN: " + w)
     print("写出 %s（%.1f KB）" % (out_path, os.path.getsize(out_path) / 1024.0))

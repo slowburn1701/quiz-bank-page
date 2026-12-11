@@ -43,15 +43,15 @@ description: 把课程题库（docx/txt/md/xlsx/PDF/图片）生成为单文件�
 
 ```json
 {
-  "meta": {"title": "材料成型", "key": "materials", "source": "自编 10 题", "fileBase": "材料成型"},
+  "meta": {"title": "计算机网络基础", "key": "net-basics", "source": "自编 10 题", "fileBase": "计算机网络基础"},
   "questions": [
-    {"id": 1, "type": "single", "topic": "热处理基础", "q": "题干", "opts": ["A", "B", "C", "D"], "ans": 1},
-    {"id": 2, "type": "multi", "topic": "回火", "q": "多选题", "opts": ["A", "B", "C", "D"], "ans": [0, 1, 3]},
-    {"id": 3, "type": "blank", "q": "45 钢正火后是 {{1}}，淬火后是 {{2}}。",
-     "blanks": [{"accept": ["铁素体+珠光体", "铁素体和珠光体"]}, {"accept": ["马氏体"]}]},
-    {"id": 4, "type": "short", "q": "为什么淬火后要及时回火？",
-     "points": [{"text": "降低内应力，防止变形开裂", "accept": ["内应力", "变形", "开裂"], "weight": 2},
-                {"text": "获得强度、硬度与韧性配合", "accept": ["强度", "硬度", "韧性"], "weight": 2}]}
+    {"id": 1, "type": "single", "topic": "网络分层", "q": "TCP 工作在 OSI 的哪一层？", "opts": ["物理层", "传输层", "网络层", "数据链路层"], "ans": 1},
+    {"id": 2, "type": "multi", "topic": "私有地址", "q": "下列哪些是私有 IPv4 地址？", "opts": ["8.8.8.0/24", "192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8"], "ans": [1, 2, 3]},
+    {"id": 3, "type": "blank", "q": "IPv6 地址长度是 {{1}} 位，IPv4 是 {{2}} 位。",
+     "blanks": [{"accept": ["128"]}, {"accept": ["32"]}]},
+    {"id": 4, "type": "short", "q": "简述 TCP 与 UDP 的主要区别。",
+     "points": [{"text": "TCP 面向连接，UDP 无连接", "accept": ["面向连接", "无连接"], "weight": 2},
+                {"text": "TCP 可靠，UDP 不保证可靠", "accept": ["可靠", "不保证"], "weight": 2}]}
   ]
 }
 ```
