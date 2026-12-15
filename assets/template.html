@@ -102,6 +102,7 @@
   .panel .big{font-size:12.5px;color:var(--ink)}
   .badge{background:var(--red);color:#fff;border-radius:999px;padding:1px 8px;font-size:11px}
   .toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;font-size:12.5px}
+  .toggle .timer{font-weight:800;color:var(--ink);min-width:48px;text-align:center}
   .mini{font-size:11px;color:var(--muted);letter-spacing:.4px}
   .nav{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
   .nav button{aspect-ratio:1;border:1.5px solid var(--line);background:var(--card);font-weight:800;font-size:12px;cursor:pointer}
@@ -109,10 +110,10 @@
   .nav button.part{background:var(--amber-bg);border-color:var(--amber);color:var(--amber)}
   .nav button.bad{background:var(--red-bg);border-color:var(--red);color:var(--red)}
   .nav button.done{border-color:var(--ink)}
-  .modal{position:fixed;inset:0;background:rgba(20,20,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:60px 18px;overflow:auto;z-index:60}
-  .modalbox{width:760px;max-width:100%;background:var(--paper);border:2px solid var(--ink);box-shadow:10px 10px 0 rgba(0,0,0,.25)}
-  .modalhead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:2px solid var(--ink);position:sticky;top:0;background:var(--paper);z-index:1}
-  .modalbody{padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+  .modal{position:fixed;inset:0;background:rgba(20,20,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:60px 18px;overflow:hidden;z-index:60}
+  .modalbox{width:760px;max-width:100%;max-height:calc(100vh - 120px);display:flex;flex-direction:column;background:var(--paper);border:2px solid var(--ink);box-shadow:10px 10px 0 rgba(0,0,0,.25);overflow:hidden}
+  .modalhead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:2px solid var(--ink);flex:0 0 auto;background:var(--paper);z-index:1}
+  .modalbody{padding:16px 18px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
   .wq{border:2px solid var(--ink);background:var(--card);padding:12px 14px}
   .wq .wt{font-size:11px;color:var(--muted);margin-bottom:6px;display:flex;gap:8px;align-items:center}
   .wq .ws{float:right;font-weight:800;font-size:12px}
@@ -192,8 +193,6 @@
           </div>
           <div class="filterbar">
             <button class="btn" id="filterFull" type="button">只看错题/部分分</button>
-            <span class="timer" id="pTimer">00:00</span>
-            <span class="hint" style="margin:0" id="pTimerHint"></span>
           </div>
         </div>
         <div id="paperList"></div>
@@ -207,7 +206,6 @@
             <span class="tag type" id="dType">单选</span>
             <span class="tag" id="dRetry" hidden>错题重练</span>
             <span class="tag" id="dTopic" hidden></span>
-            <span class="timer" id="dTimer">00:00</span>
             <button class="star off" id="dFav" type="button" title="收藏">☆</button>
           </div>
           <div id="dBody"></div>
@@ -235,10 +233,10 @@
         <div class="toggle"><span>收藏组卷 <b id="favCount">0</b> 题</span><button class="btn" id="favPaper" type="button">用收藏组卷</button></div>
         <div class="toggle"><span>解析默认</span><button class="btn" id="expToggle" type="button">收起</button></div>
         <div class="toggle"><span>字号</span><select class="btn" id="fontSel" style="padding:0 8px"><option value="s">小</option><option value="m" selected>中</option><option value="l">大</option></select></div>
-        <div class="toggle"><span>计时</span><button class="btn" id="timerToggle" type="button">开启</button></div>
+        <div class="toggle"><span>计时</span><span class="timer" id="sideTimer">00:00</span><button class="btn" id="timerToggle" type="button">开启</button></div>
         <button class="btn" id="resetAll" type="button">重置全部记录</button>
       </div>
-      <div class="panel">
+      <div class="panel" id="navPanel">
         <h3>试卷总览 <span class="badge" id="navBadge">0</span></h3>
         <div class="nav" id="nav"></div>
         <p class="mini" style="margin-top:8px">绿=满分 · 黄=部分分 · 红=不足 · 黑框=已答</p>
@@ -314,25 +312,27 @@
     return true;
   }
   function defaultState(){
-    return {v:2,view:"paper",rec:{},paperNo:0,paper:null,onlyWrong:false,
+    return {v:3,view:"paper",rec:{},paperNo:0,paper:null,onlyWrong:false,
       favorites:{},notes:{},topicFilter:"",
-      prefs:{expanded:false,font:"m",timer:true},
+      prefs:{expanded:true,font:"m",timer:true},
       lastAnswers:{},stats:{answered:0,scoreSum:0,timeMs:0,timed:0}};
   }
   function load(){
     try{
       var raw=localStorage.getItem(KEY); if(!raw) return defaultState();
-      var d=JSON.parse(raw); if(!d||(d.v!==1&&d.v!==2)) return defaultState();
+      var d=JSON.parse(raw); if(!d||(d.v!==1&&d.v!==2&&d.v!==3)) return defaultState();
+      var legacy=d.v<3;
       var s=defaultState();
       s.view=d.view==="drill"?"drill":"paper";
       s.rec=d.rec||{};
       s.paperNo=d.paperNo||0;
-      s.paper=(d.v===2&&validPaper(d.paper))?d.paper:null;
+      s.paper=(d.v>=2&&validPaper(d.paper))?d.paper:null;
       s.onlyWrong=!!d.onlyWrong;
       s.favorites=d.favorites||{};
       s.notes=d.notes||{};
       s.topicFilter=d.topicFilter||"";
-      s.prefs=Object.assign({expanded:false,font:"m",timer:true},d.prefs||{});
+      s.prefs=Object.assign({expanded:true,font:"m",timer:true},d.prefs||{});
+      if(legacy) s.prefs.expanded=true;
       s.lastAnswers=d.lastAnswers||{};
       s.stats=Object.assign({answered:0,scoreSum:0,timeMs:0,timed:0},d.stats||{});
       return s;
@@ -358,6 +358,20 @@
   function noteOf(id){return S.notes[id]||"";}
   function setNote(id,v){if(String(v||"").trim())S.notes[id]=v;else delete S.notes[id];save();}
   function fmtClock(ms){var s=Math.max(0,Math.round(ms/1000));var m=Math.floor(s/60);var r=s%60;return (m<10?"0":"")+m+":"+(r<10?"0":"")+r;}
+  function currentTimerMs(){
+    if(S.view==="paper"&&S.paper){
+      return S.paper.submitted?(S.paper.durationMs||0):(Date.now()-(S.paper.startedAt||Date.now()));
+    }
+    if(S.view==="drill"){
+      var e=drillEntry();
+      if(e) return e.result?(e.elapsed||0):(Date.now()-(e.startedAt||Date.now()));
+    }
+    return 0;
+  }
+  function paintSideTimer(){
+    var el=$("sideTimer"); if(!el) return;
+    el.textContent=S.prefs.timer?fmtClock(currentTimerMs()):"—";
+  }
   function avgTime(){var total=0,n=0;BANK.forEach(function(q){var r=rec(q.id);if(r.attempts){total+=r.timeMs;n+=r.attempts;}});return n?Math.round(total/n/1000):0;}
   function applyPrefs(){
     document.body.classList.remove("fs-s","fs-l");
@@ -366,6 +380,7 @@
     $("expToggle").textContent=S.prefs.expanded?"展开":"收起";
     $("fontSel").value=S.prefs.font;
     $("timerToggle").textContent=S.prefs.timer?"开启":"关闭";
+    paintSideTimer();
   }
 
   function orderFor(q){
@@ -559,43 +574,55 @@
 
   function resultHtml(q,order,a,res,idAttr){
     if(!res) return "";
-    if(res.empty){
-      return '<div class="fb bad"'+(idAttr?' id="'+idAttr+'"':'')+'><div><span class="scorebig">0%</span>未作答</div><div class="line note">这题没有填写，按 0 分计。</div></div>';
-    }
-    var pct=Math.round(res.score*100), cls=res.score>=0.8?"":(res.score>=0.4?" warn":" bad");
-    if(res.empty) cls=" bad";
+    var empty=!!res.empty;
+    var score=empty?0:res.score;
+    var pct=Math.round(score*100), cls=empty?" bad":(score>=0.8?"":(score>=0.4?" warn":" bad"));
     var h=['<div class="fb'+cls+'"'+(idAttr?' id="'+idAttr+'"':'')+'>'];
-    h.push('<div><span class="scorebig">'+pct+'%</span>'+(res.empty?"未作答":(res.score>=0.999?"完整/正确":(res.score>=0.8?"基本完整":(res.score>0?"部分完成":"未完成"))))+'</div>');
+    h.push('<div><span class="scorebig">'+pct+'%</span>'+(empty?"未作答":(score>=0.999?"完整/正确":(score>=0.8?"基本完整":(score>0?"部分完成":"未完成"))))+'</div>');
+    if(empty) h.push('<div class="line note">这题没有填写，按 0 分计。</div>');
     if(q.type==="single"){
-      h.push('<div class="line">正确答案：<b>'+LETTERS[res.correct]+". "+esc(q.opts[order[res.correct]])+'</b></div>');
-      if(!res.ok&&typeof res.chosen==="number") h.push('<div class="line note">你选了 '+LETTERS[res.chosen]+". "+esc(q.opts[order[res.chosen]])+'</div>');
+      var cd=res.correct!=null?res.correct:order.indexOf(q.ans);
+      h.push('<div class="line">正确答案：<b>'+LETTERS[cd]+". "+esc(q.opts[order[cd]])+'</b></div>');
+      if(!empty&&!res.ok&&typeof res.chosen==="number") h.push('<div class="line note">你选了 '+LETTERS[res.chosen]+". "+esc(q.opts[order[res.chosen]])+'</div>');
     }
     if(q.type==="multi"){
-      h.push('<div class="line">正确项：<b>'+res.correct.map(function(p){return LETTERS[p];}).join(" ")+'</b>；你选了：'+res.chosen.map(function(p){return LETTERS[p];}).join(" ")+'</div>');
-      if(res.missed&&res.missed.length) h.push('<div class="line note">漏选：'+res.missed.map(function(p){return LETTERS[p];}).join(" ")+'</div>');
-      if(res.extra&&res.extra.length) h.push('<div class="line note">错选：'+res.extra.map(function(p){return LETTERS[p];}).join(" ")+'（已扣分）</div>');
+      var corr=res.correct||correctSet(q,order), chosen=res.chosen||[];
+      h.push('<div class="line">正确项：<b>'+corr.map(function(p){return LETTERS[p];}).join(" ")+'</b>'+(empty?"":'；你选了：'+chosen.map(function(p){return LETTERS[p];}).join(" "))+'</div>');
+      if(!empty&&res.missed&&res.missed.length) h.push('<div class="line note">漏选：'+res.missed.map(function(p){return LETTERS[p];}).join(" ")+'</div>');
+      if(!empty&&res.extra&&res.extra.length) h.push('<div class="line note">错选：'+res.extra.map(function(p){return LETTERS[p];}).join(" ")+'（已扣分）</div>');
     }
     if(q.type==="blank"){
       h.push('<div class="line">标准答案：<b>'+q.blanks.map(function(b,i){return (i+1)+". "+esc(b.accept[0]);}).join("；")+'</b></div>');
-      h.push('<div class="line note">逐空：'+res.hits.map(function(ok,i){return (i+1)+" "+(ok?"✓":"✗");}).join(" · ")+'</div>');
+      if(!empty) h.push('<div class="line note">逐空：'+res.hits.map(function(ok,i){return (i+1)+" "+(ok?"✓":"✗");}).join(" · ")+'</div>');
     }
     if(q.type==="calc"){
-      h.push('<div class="line">数值：'+(res.valueOk?"✓":"✗")+'（你填 '+esc(a.value||"—")+'，标准 <b>'+q.answer+' '+esc(q.unit||"")+'</b>，容差 ±'+res.tol+'）</div>');
-      if(q.steps&&q.steps.length){
-        h.push('<div class="line">步骤覆盖：'+Math.round(res.stepScore*100)+'%</div>');
-        h.push('<ul class="points">'+q.steps.map(function(st,i){return '<li class="'+(res.hits[i]?"hit":"miss")+'"><span class="dot">'+(res.hits[i]?"✓":"·")+'</span><span>'+esc(st.label)+'</span></li>';}).join("")+'</ul>');
+      if(empty) h.push('<div class="line">标准答案：<b>'+q.answer+' '+esc(q.unit||"")+'</b></div>');
+      else{
+        h.push('<div class="line">数值：'+(res.valueOk?"✓":"✗")+'（你填 '+esc(a.value||"—")+'，标准 <b>'+q.answer+' '+esc(q.unit||"")+'</b>，容差 ±'+res.tol+'）</div>');
+        if(q.steps&&q.steps.length){
+          h.push('<div class="line">步骤覆盖：'+Math.round(res.stepScore*100)+'%</div>');
+          h.push('<ul class="points">'+q.steps.map(function(st,i){return '<li class="'+(res.hits[i]?"hit":"miss")+'"><span class="dot">'+(res.hits[i]?"✓":"·")+'</span><span>'+esc(st.label)+'</span></li>';}).join("")+'</ul>');
+        }
       }
     }
     if(q.type==="short"){
-      var autoPct=Math.round(res.auto/res.total*100), pct2=Math.round(res.score*100);
-      h.push('<div class="line">采分点覆盖：自动 '+autoPct+'% · 计自评后 <b>'+pct2+'%</b></div>');
-      h.push('<ul class="points">'+q.points.map(function(pt,i){var hit=res.hits[i];var self=(a.self||[]).indexOf(i)>=0;return '<li class="'+(hit?"hit":(self?"hit":"miss"))+'"><span class="dot">'+(hit?"✓":(self?"✓":"·"))+'</span><span>'+esc(pt.text)+(self&&!hit?' <em style="color:var(--blue);font-style:normal">（自评）</em>':'')+'</span></li>';}).join("")+'</ul>');
-      if(res.missing&&res.missing.length) h.push('<div class="line note">未覆盖：'+res.missing.map(function(i){return "第"+(i+1)+"点";}).join("、")+'</div>');
-      var openIdx=[];
-      q.points.forEach(function(pt,i){ if(!res.hits[i] && (a.self||[]).indexOf(i)<0) openIdx.push(i); });
-      if(openIdx.length) h.push('<div class="selfcheck"><div class="hint">补点：你实际写了、但关键词没命中的要点，勾上后重新计分。</div>'+openIdx.map(function(i){return '<label><input type="checkbox" data-self="'+i+'"> '+esc(q.points[i].text)+'</label>';}).join("")+'</div>');
+      var pts=q.points||[];
+      var hits=res.hits||pts.map(function(){return false;});
+      var selfArr=a&&a.self?a.self:[];
+      var total=0,auto=0;
+      pts.forEach(function(pt,i){var w=pt.weight||1;total+=w;if(hits[i])auto+=w;});
+      var autoPct=total?Math.round(auto/total*100):0;
+      h.push('<div class="line">采分点覆盖：自动 '+autoPct+'% · 计自评后 <b>'+pct+'%</b></div>');
+      h.push('<ul class="points">'+pts.map(function(pt,i){var hit=hits[i],self=selfArr.indexOf(i)>=0;return '<li class="'+(hit?"hit":(self?"hit":"miss"))+'"><span class="dot">'+(hit?"✓":(self?"✓":"·"))+'</span><span>'+esc(pt.text)+(self&&!hit?' <em style="color:var(--blue);font-style:normal">（自评）</em>':'')+'</span></li>';}).join("")+'</ul>');
+      var missing=res.missing!=null?res.missing:pts.map(function(_,i){return i;}).filter(function(i){return !hits[i]&&selfArr.indexOf(i)<0;});
+      if(missing&&missing.length) h.push('<div class="line note">未覆盖：'+missing.map(function(i){return "第"+(i+1)+"点";}).join("、")+'</div>');
+      if(!empty){
+        var openIdx=[];
+        pts.forEach(function(pt,i){ if(!hits[i] && selfArr.indexOf(i)<0) openIdx.push(i); });
+        if(openIdx.length) h.push('<div class="selfcheck"><div class="hint">补点：你实际写了、但关键词没命中的要点，勾上后重新计分。</div>'+openIdx.map(function(i){return '<label><input type="checkbox" data-self="'+i+'"> '+esc(pts[i].text)+'</label>';}).join("")+'</div>');
+      }
     }
-    if(q.ref) h.push('<details class="ref"><summary>参考答案</summary><div>'+esc(q.ref)+'</div></details>');
+    if(q.ref) h.push('<details class="ref" open><summary>参考答案</summary><div>'+esc(q.ref)+'</div></details>');
     if(q.exp) h.push('<details class="exp"'+(S.prefs.expanded?" open":"")+'><summary>解析</summary><div class="expbody">'+esc(q.exp)+'</div></details>');
     h.push('</div>');
     return h.join("");
@@ -659,7 +686,7 @@
     $("pScore").textContent=p.submitted?paperScore():"—";
     $("barInfo").innerHTML="已答 <b>"+done+"</b> / "+p.ids.length+(p.submitted?" · 得分 <b>"+paperScore()+"</b>":"");
     $("favCount").textContent=favIds().length;
-    if(p.submitted) $("pTimer").textContent=fmtClock(p.durationMs||0);
+    paintSideTimer();
     renderNav();
   }
 
@@ -750,6 +777,7 @@
     $("dNext").disabled=!drillAnswered;
     $("dPrev").hidden=drillIdx<=0;
     $("dHint").textContent=drillAnswered?"可以「下一题」，也可以「上一题」回看；Enter 下一题，← 上一题。":"A–D / 1–4 选项，Enter 提交；什么都没写也能提交，按 0 分。";
+    paintSideTimer();
   }
   function bindDrillSelfCheck(q,e){
     if(q.type!=="short"||!e.result) return;
@@ -835,7 +863,8 @@
           var mine=la?answerText(q,la.order,la.answer):"（还没有保存作答）";
           var pctTxt=la?" · 上次得分 "+Math.round((la.score||0)*100)+"%":"";
           var note=noteOf(q.id)?'<div class="ans mine">我的笔记：'+esc(noteOf(q.id))+'</div>':'';
-          return '<div class="wq"><div class="wt"><span>原题 '+q.id+' · '+TYPE_NAME[q.type]+'</span><span class="ws">错 '+r.wrong+' 次'+pctTxt+'</span></div><p>'+esc(displayQ(q))+'</p><div class="ans">正确答案 / 参考答案：<b>'+esc(ans)+'</b></div><div class="ans mine">我的作答：'+esc(mine)+'</div>'+note+'</div>';
+          var exp=q.exp?'<div class="ans">解析：'+esc(q.exp)+'</div>':'';
+          return '<div class="wq"><div class="wt"><span>原题 '+q.id+' · '+TYPE_NAME[q.type]+'</span><span class="ws">错 '+r.wrong+' 次'+pctTxt+'</span></div><p>'+esc(displayQ(q))+'</p><div class="ans">正确答案 / 参考答案：<b>'+esc(ans)+'</b></div>'+exp+'<div class="ans mine">我的作答：'+esc(mine)+'</div>'+note+'</div>';
         }).join("");
         html+='</div></div>';
       });
@@ -946,11 +975,13 @@
     $("paperView").hidden=!paper;
     $("drillView").hidden=paper;
     $("paperBar").hidden=!paper;
+    $("navPanel").hidden=!paper;
     $("tabPaper").classList.toggle("on",paper);
     $("tabDrill").classList.toggle("on",!paper);
     if(paper){ensurePaper();renderPaper();renderWrongPanel();}
     else{drillStart();renderWrongPanel();}
     updateHeader();
+    paintSideTimer();
   }
   function updateHeader(){
     var seen=0,right=0;
@@ -1036,13 +1067,7 @@
   updateHeader();
   renderWrongPanel();
   setInterval(function(){
-    if(!S.prefs.timer) return;
-    if(S.view==="paper"&&S.paper&&!S.paper.submitted) $("pTimer").textContent=fmtClock(Date.now()-(S.paper.startedAt||Date.now()));
-    if(S.view==="drill"){
-      var e=drillEntry();
-      if(e&&!e.result) $("dTimer").textContent=fmtClock(Date.now()-(e.startedAt||Date.now()));
-      else if(e) $("dTimer").textContent=fmtClock(e.elapsed||0);
-    }
+    paintSideTimer();
   },1000);
 })();
 </script>

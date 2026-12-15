@@ -78,14 +78,21 @@ async function main() {
   ok(/刷题/.test(m0.title), "标题已注入", m0.title);
   ok(m0.ext === 0, "无外链脚本/样式", m0.ext);
   ok(m0.sticky === "sticky", "右侧栏是 sticky");
+  const initUi = await ev(`JSON.stringify({navHidden:document.getElementById('navPanel').hidden,sideTimer:document.getElementById('sideTimer')?document.getElementById('sideTimer').textContent:null,pTimers:document.querySelectorAll('#pTimer,#dTimer').length,expanded:document.getElementById('expToggle').textContent})`);
+  const iu = JSON.parse(initUi.result.result.value);
+  ok(iu.navHidden === false, "整套试卷显示右侧试卷总览");
+  ok(!!iu.sideTimer && iu.pTimers === 0, "计时器只在右侧栏计时行");
+  ok(/展开/.test(iu.expanded || ""), "解析默认展开标签", iu.expanded);
 
   // 空卷提交
   await ev("document.getElementById('submitPaper').click()");
   await wait(500);
-  const empty = await ev(`JSON.stringify({score:document.getElementById('pScore').textContent,submitted:document.getElementById('submitPaper').textContent,results:document.querySelectorAll('.q[data-id] .fb').length})`);
+  const empty = await ev(`JSON.stringify({score:document.getElementById('pScore').textContent,submitted:document.getElementById('submitPaper').textContent,results:document.querySelectorAll('.q[data-id] .fb').length,withAnswer:[...document.querySelectorAll('.q[data-id] .fb')].filter(f=>/正确答案|正确项|标准答案|采分点/.test(f.innerText)).length,openExp:[...document.querySelectorAll('.q[data-id] details.exp')].filter(d=>d.open).length,expTotal:document.querySelectorAll('.q[data-id] details.exp').length})`);
   const e0 = JSON.parse(empty.result.result.value);
   ok(e0.score === "0", "空卷可提交且得 0 分", e0.score);
   ok(e0.results === N, "每道题都给出结果", e0.results);
+  ok(e0.withAnswer === N, "空卷提交后每题仍显示答案", e0.withAnswer);
+  ok(e0.openExp === e0.expTotal && e0.expTotal > 0, "提交后解析默认展开", e0.openExp + "/" + e0.expTotal);
 
   // 清空记录重新答
   await ev("localStorage.clear()");
@@ -141,6 +148,12 @@ async function main() {
   const de0 = JSON.parse(drillEmpty.result.result.value);
   ok(de0.hidden === true && de0.next === false, "逐题空提交后按钮消失、下一题可用", JSON.stringify(de0));
   ok(/0%|未作答/.test(de0.fb), "空答按 0 分提示", de0.fb.replace(/\n/g, " "));
+  const drillUi = await ev(`JSON.stringify({navHidden:document.getElementById('navPanel').hidden,sideTimer:document.getElementById('sideTimer').textContent,pTimers:document.querySelectorAll('#pTimer,#dTimer').length,expOpen:document.querySelector('#dFb details.exp')?.open,hasRef:/标准答案|正确答案|正确项|采分点/.test(document.getElementById('dFb').innerText)})`);
+  const du = JSON.parse(drillUi.result.result.value);
+  ok(du.navHidden === true, "逐题闯关侧栏隐藏试卷总览");
+  ok(du.pTimers === 0 && /\d\d:\d\d|—/.test(du.sideTimer), "逐题闯关计时器也在右侧栏");
+  ok(du.hasRef === true, "逐题空提交也显示参考答案");
+  ok(du.expOpen === true, "逐题提交后解析默认展开");
 
   await ev("document.getElementById('dNext').click()");
   await wait(400);
@@ -163,6 +176,14 @@ async function main() {
   await ev("document.querySelector('[data-practice]').click()");
   await wait(400);
   ok((await ev("!document.getElementById('dTopic').hidden")).result.result.value === true, "点只练这组后出现筛选 chip");
+
+  // 错题本弹窗：顶栏固定在上方，内容只在弹窗内滚动
+  await ev("document.getElementById('openWrong').click()");
+  await wait(400);
+  const mb = await ev(`(()=>{const body=document.getElementById('modalBody');const head=document.querySelector('.modalhead');const t0=Math.round(head.getBoundingClientRect().top);const before=Math.round(body.getBoundingClientRect().top);body.scrollTop=body.scrollHeight;const t1=Math.round(head.getBoundingClientRect().top);const after=Math.round(body.getBoundingClientRect().top);const over=getComputedStyle(body).overflowY;return JSON.stringify({t0,t1,before,after,over,scrollTop:body.scrollTop>0,pageLock:getComputedStyle(document.body).overflow==='hidden'})})()`);
+  const mbs = JSON.parse(mb.result.result.value);
+  ok(mbs.t0 === mbs.t1 && mbs.before === mbs.after && mbs.over === "auto" && mbs.scrollTop, "错题本顶栏固定、内容只滚动在弹窗内", JSON.stringify(mbs));
+  ok(mbs.pageLock === true, "错题本打开时页面滚动锁定");
 
   // 侧栏滚动条独立
   const side = await ev(`JSON.stringify({ch:document.querySelector('aside,.side').clientHeight,sh:document.querySelector('aside,.side').scrollHeight})`);
